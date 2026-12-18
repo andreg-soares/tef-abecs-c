@@ -75,6 +75,33 @@ static void test_no_card(void) {
     assert(r.acq.n == 0 && r.pp.open == 0); /* nada foi ao adquirente */
 }
 
+static void test_lost_response_is_idempotent(void) {
+    rig r;
+    rig_init(&r);
+    r.acq.lose_responses = 1;
+    tef_result res;
+    assert(tef_sale(&r.link, &r.iface, "000004", 3000, &res) == TEF_APPROVED);
+    assert(r.acq.n == 1 && r.acq.approvals == 1); /* o reenvio nao cobrou duas vezes */
+}
+
+static void test_comm_failure_undoes(void) {
+    rig r;
+    rig_init(&r);
+    r.acq.lose_responses = 2; /* processou, mas o host nunca soube */
+    tef_result res;
+    assert(tef_sale(&r.link, &r.iface, "000005", 3000, &res) == TEF_ERR_COMM);
+    assert(r.acq.approvals == 0 && r.acq.tx[0].voided == 1); /* desfeita */
+}
+
+static void test_pinpad_finish_failure_undoes(void) {
+    rig r;
+    rig_init(&r);
+    r.pp.fail_finish = 1;
+    tef_result res;
+    assert(tef_sale(&r.link, &r.iface, "000006", 4000, &res) == TEF_UNDONE);
+    assert(r.acq.approvals == 0 && r.acq.tx[0].voided == 1);
+}
+
 int main(void) {
     test_frame();
     test_link_retries();
@@ -82,6 +109,9 @@ int main(void) {
     test_sale_approved();
     test_sale_declined();
     test_no_card();
-    puts("ok: 6 testes");
+    test_lost_response_is_idempotent();
+    test_comm_failure_undoes();
+    test_pinpad_finish_failure_undoes();
+    puts("ok: 9 testes");
     return 0;
 }
