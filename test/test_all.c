@@ -1,16 +1,21 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../src/acq_sim.h"
 #include "../src/pp_sim.h"
 
 typedef struct {
     pp_sim pp;
     pp_link link;
+    acq_sim acq;
+    acq_iface iface;
 } rig;
 
 static void rig_init(rig *r) {
     pp_sim_init(&r->pp);
     pp_init(&r->link, pp_sim_transport(&r->pp));
+    acq_sim_init(&r->acq);
+    r->iface = acq_sim_iface(&r->acq);
 }
 
 static void test_frame(void) {
@@ -41,10 +46,42 @@ static void test_requires_open(void) {
     assert(pp_display(&r.link, "X") == PP_ERR_STATUS); /* pinpad nao aberto */
 }
 
+static void test_sale_approved(void) {
+    rig r;
+    rig_init(&r);
+    tef_result res;
+    assert(tef_sale(&r.link, &r.iface, "000001", 2500, &res) == TEF_APPROVED);
+    assert(strcmp(res.code, "00") == 0 && strcmp(res.auth, "A00001") == 0);
+    assert(strcmp(res.masked_pan, "411111******1111") == 0);
+    assert(r.pp.finished_approved == 1 && r.pp.open == 0);
+    assert(strcmp(r.pp.display, "APROVADA") == 0);
+}
+
+static void test_sale_declined(void) {
+    rig r;
+    rig_init(&r);
+    tef_result res;
+    assert(tef_sale(&r.link, &r.iface, "000002", 1051, &res) == TEF_DECLINED);
+    assert(strcmp(res.code, "51") == 0 && r.acq.approvals == 0);
+    assert(r.pp.finished_approved == 0);
+}
+
+static void test_no_card(void) {
+    rig r;
+    rig_init(&r);
+    r.pp.no_card = 1;
+    tef_result res;
+    assert(tef_sale(&r.link, &r.iface, "000003", 500, &res) == TEF_ERR_NOCARD);
+    assert(r.acq.n == 0 && r.pp.open == 0); /* nada foi ao adquirente */
+}
+
 int main(void) {
     test_frame();
     test_link_retries();
     test_requires_open();
-    puts("ok: 3 testes");
+    test_sale_approved();
+    test_sale_declined();
+    test_no_card();
+    puts("ok: 6 testes");
     return 0;
 }
